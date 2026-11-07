@@ -1,0 +1,22 @@
+# Trimmed from package/Config.in.host.tmp for
+# br2-external/configs/rk3568_ai_camera_defconfig.
+#
+# Host packages enabled (directly or transitively) by the config:
+#   - host-e2fsprogs  : selected by BR2_TARGET_ROOTFS_EXT2
+#   - host-util-linux : selected by host-e2fsprogs
+#   - host-mkpasswd   : selected by BR2_TARGET_GENERIC_ROOT_PASSWD
+#
+# host-ccache has no Kconfig menu symbol: BR2_CCACHE causes it to be built
+# as a make dependency, so package/ccache must be present in the tree.
+# host-pkgconf is a make dependency of host-e2fsprogs/host-util-linux;
+# host-zlib is only pulled in when the target util-linux cramfs/fsck
+# options are enabled, so it is not listed as a menu entry here.
+
+menu "Host utilities"
+
+	source "package/e2fsprogs/Config.in.host"
+	source "package/mkpasswd/Config.in.host"
+	source "package/util-linux/Config.in.host"
+	source "package/patchelf/Config.in.host"
+
+endmenu

@@ -1,0 +1,6 @@
+#!/bin/sh
+# br2-external/board/rk3568_ai_camera/rootfs-overlay/etc/init.d/S00trimdev
+
+rm -f /dev/pty*
+rm -f /dev/ttyprintk
+rm -f /dev/tty[0-9]*
