@@ -1,0 +1,4 @@
+menu "Bootloaders"
+
+source "boot/uboot/Config.in"
+endmenu

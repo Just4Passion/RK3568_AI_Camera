@@ -1,0 +1,29 @@
+# Trimmed from package/Config.in.tmp for
+# br2-external/configs/rk3568_ai_camera_defconfig.
+#
+# Target packages enabled (directly or transitively) by the defconfig:
+#   - busybox              : BR2_PACKAGE_BUSYBOX=y, also selected by BR2_INIT_BUSYBOX
+#   - skeleton             : BR2_PACKAGE_SKELETON (default y, default rootfs skeleton)
+#   - skeleton-init-sysv   : selected by BR2_INIT_BUSYBOX + BR2_ROOTFS_SKELETON_DEFAULT
+#   - skeleton-init-common : selected by skeleton-init-sysv
+#   - initscripts          : selected by BR2_INIT_BUSYBOX
+#
+# package/zlib/Config.in is also sourced, but only to define
+# BR2_PACKAGE_PROVIDES_HOST_ZLIB="host-libzlib". Some host tools
+# (notably host-util-linux) depend on the virtual host-zlib package; without
+# this source the virtual package resolves to the invalid target "host-".
+# The target zlib package itself remains disabled (BR2_PACKAGE_ZLIB is not set).
+#
+# All other target package menus and sources were removed because the
+# defconfig does not enable them directly or transitively.
+
+menu "Target packages"
+
+	source "package/busybox/Config.in"
+	source "package/skeleton/Config.in"
+	source "package/skeleton-init-sysv/Config.in"
+	source "package/skeleton-init-common/Config.in"
+	source "package/initscripts/Config.in"
+	source "package/zlib/Config.in"
+
+endmenu
