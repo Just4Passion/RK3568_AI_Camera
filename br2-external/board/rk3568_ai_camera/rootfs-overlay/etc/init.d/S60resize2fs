@@ -1,0 +1,186 @@
+#!/bin/sh
+#
+# resize_userdata.sh  (no-argument version)
+# Automatically detect the block device for /userdata and perform:
+#   1) Ensure /userdata exists
+#   2) Determine the backing block device
+#   3) Skip everything if the filesystem already fills the partition
+#   4) Otherwise unmount, run e2fsck/resize2fs, and remount
+#
+# Dependencies: POSIX shell, dumpe2fs (e2fsprogs), and sysfs
+#
+
+MOUNT_POINT="/userdata"
+
+MOUNTED_DEV=""
+MOUNT_FSTYPE=""
+MOUNT_OPTS=""
+
+log()  { echo "[INFO]  $*"; }
+warn() { echo "[WARN]  $*" >&2; }
+die()  { echo "[ERROR] $*" >&2; exit 1; }
+
+# Parse /proc/mounts; results are stored in MOUNTED_DEV / MOUNT_FSTYPE / MOUNT_OPTS
+# Returns 0 if /userdata is mounted, 1 otherwise
+find_mount_info() {
+    MOUNTED_DEV=""
+    MOUNT_FSTYPE=""
+    MOUNT_OPTS=""
+    while read -r dev mp fstype opts _; do
+        if [ "$mp" = "$MOUNT_POINT" ]; then
+            MOUNTED_DEV="$dev"
+            MOUNT_FSTYPE="$fstype"
+            MOUNT_OPTS="$opts"
+            return 0
+        fi
+    done < /proc/mounts
+    return 1
+}
+
+# Mount $DEV on $MOUNT_POINT using the type/options discovered earlier
+mount_userdata() {
+    if [ -n "${MOUNT_FSTYPE:-}" ] && [ "$MOUNT_FSTYPE" != "auto" ]; then
+        mount -t "$MOUNT_FSTYPE" -o "${MOUNT_OPTS:-defaults}" "$DEV" "$MOUNT_POINT"
+    else
+        mount "$DEV" "$MOUNT_POINT"
+    fi
+}
+
+# Return 0 if the filesystem already occupies (almost) the whole partition.
+# A 1% tolerance covers ext4 metadata/alignment differences left by resize2fs.
+is_fs_already_max() {
+    dev_name=${DEV##*/}
+    [ -r "/sys/class/block/$dev_name/size" ] || return 1
+
+    read -r dev_sectors < "/sys/class/block/$dev_name/size" || return 1
+    [ -n "$dev_sectors" ] || return 1
+    dev_bytes=$((dev_sectors * 512))
+
+    fs_blocks=""
+    fs_bsize=""
+    tmp_file="/tmp/.resize2fs_check.$$"
+
+    if command -v dumpe2fs >/dev/null 2>&1 && \
+       dumpe2fs -h "$DEV" > "$tmp_file" 2>/dev/null; then
+        while IFS=: read -r key value; do
+            case "$key" in
+                "Block count") fs_blocks=$value ;;
+                "Block size")  fs_bsize=$value ;;
+            esac
+        done < "$tmp_file"
+    fi
+    rm -f "$tmp_file"
+
+    # Trim leading spaces
+    fs_blocks=${fs_blocks#"${fs_blocks%%[! ]*}"}
+    fs_bsize=${fs_bsize#"${fs_bsize%%[! ]*}"}
+
+    [ -n "$fs_blocks" ] && [ -n "$fs_bsize" ] || return 1
+
+    fs_bytes=$((fs_blocks * fs_bsize))
+
+    log "Filesystem size: $fs_bytes bytes; partition size: $dev_bytes bytes"
+
+    # Already resized if the filesystem covers at least 99% of the partition
+    [ "$fs_bytes" -ge $((dev_bytes - dev_bytes / 100)) ]
+}
+
+# ---------------- 1. Ensure /userdata exists ----------------
+if [ ! -d "$MOUNT_POINT" ]; then
+    log "$MOUNT_POINT does not exist; creating it..."
+    mkdir -p "$MOUNT_POINT" || die "Failed to create $MOUNT_POINT"
+else
+    log "$MOUNT_POINT already exists"
+fi
+
+# ---------------- 2. Determine the device ----------------
+DEV=""
+if find_mount_info; then
+    log "$MOUNT_POINT is mounted: device=$MOUNTED_DEV type=$MOUNT_FSTYPE options=$MOUNT_OPTS"
+    DEV="$MOUNTED_DEV"
+else
+    log "$MOUNT_POINT is not mounted; looking up the device in /etc/fstab"
+    if [ -f /etc/fstab ]; then
+        while read -r fdev fmp ffstype fopts _; do
+            # Skip comment lines and empty lines
+            case "$fdev" in
+                \#*|"") continue ;;
+            esac
+            if [ "$fmp" = "$MOUNT_POINT" ]; then
+                DEV="$fdev"
+                MOUNT_FSTYPE="$ffstype"
+                MOUNT_OPTS="$fopts"
+                break
+            fi
+        done < /etc/fstab
+    fi
+
+    # Resolve UUID=/LABEL=/PARTLABEL=/PARTUUID= to a real block device
+    case "$DEV" in
+        UUID=*|LABEL=*|PARTLABEL=*|PARTUUID=*)
+            command -v findfs >/dev/null 2>&1 || \
+                die "fstab contains $DEV, but findfs is not available; cannot resolve it"
+            DEV=$(findfs "$DEV") || die "findfs failed to resolve $DEV"
+            ;;
+    esac
+
+    [ -n "$DEV" ] || die "Not mounted, and $MOUNT_POINT is not in /etc/fstab; cannot determine the device"
+    log "Device from fstab: $DEV (type=$MOUNT_FSTYPE options=$MOUNT_OPTS)"
+fi
+
+[ -b "$DEV" ] || die "$DEV is not a block device"
+
+# ---------------- 3. Skip if the filesystem already fills the partition ----------------
+if is_fs_already_max; then
+    log "$MOUNT_POINT already fills the partition; skipping resize2fs"
+
+    if ! find_mount_info; then
+        log "Mounting $DEV on $MOUNT_POINT ..."
+        mount_userdata || die "Failed to mount $DEV on $MOUNT_POINT"
+    fi
+
+    log "Current status:"
+    if find_mount_info; then
+        log "  $MOUNTED_DEV on $MOUNT_POINT type $MOUNT_FSTYPE ($MOUNT_OPTS)"
+    fi
+    df -h "$MOUNT_POINT" 2>/dev/null || true
+    log "All done (no resize needed)"
+    exit 0
+fi
+
+# ---------------- 4. Unmount ----------------
+if find_mount_info; then
+    log "Unmounting $MOUNT_POINT ..."
+    umount "$MOUNT_POINT" || {
+        warn "umount failed; retrying in 1 second..."
+        sleep 1
+        umount "$MOUNT_POINT" || die "Failed to unmount $MOUNT_POINT (a process may be using it)"
+    }
+    find_mount_info && die "$MOUNT_POINT is still mounted after unmounting"
+    log "Unmount complete"
+fi
+
+# ---------------- 5. e2fsck + resize2fs ----------------
+if command -v e2fsck >/dev/null 2>&1; then
+    log "Running e2fsck -f $DEV ..."
+    e2fsck -f -y "$DEV" || warn "e2fsck returned non-zero; continuing with resize2fs"
+fi
+
+log "Starting resize2fs $DEV ..."
+resize2fs "$DEV" || die "resize2fs $DEV failed"
+log "resize2fs complete"
+
+# ---------------- 6. Remount ----------------
+log "Mounting $DEV on $MOUNT_POINT ..."
+mount_userdata || die "Failed to mount $DEV on $MOUNT_POINT"
+
+# ---------------- Verify ----------------
+log "Current status:"
+if find_mount_info; then
+    log "  $MOUNTED_DEV on $MOUNT_POINT type $MOUNT_FSTYPE ($MOUNT_OPTS)"
+else
+    warn "Verification found that $MOUNT_POINT is not mounted"
+fi
+df -h "$MOUNT_POINT" 2>/dev/null || true
+
+log "All done"
