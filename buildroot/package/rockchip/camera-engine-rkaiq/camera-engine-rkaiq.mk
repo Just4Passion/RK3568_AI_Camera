@@ -161,5 +161,18 @@ ifneq ($(call qstrip,$(BR2_PACKAGE_CAMERA_ENGINE_RKAIQ_FAKE_CAMERA_IQFILE)),)
 CAMERA_ENGINE_RKAIQ_POST_INSTALL_TARGET_HOOKS += INSTALL_FAKE_CAMERA_IQFILE_CMD
 endif
 
+# The bundled rkmedia sources include "rkaiq/common/mediactl/mediactl.h",
+# but the public header is located at rkaiq/include/common/mediactl/mediactl.h.
+# Place it at the path covered by rkaiq_tool_server's include directories.
+define CAMERA_ENGINE_RKAIQ_FIX_MEDIACTL_HEADER
+	$(INSTALL) -D -m 0644 \
+		$(@D)/rkaiq/include/common/mediactl/mediactl.h \
+		$(@D)/rkaiq_tool_server/rkaiq/common/mediactl/mediactl.h
+	$(INSTALL) -D -m 0644 \
+		$(@D)/rkaiq/include/common/mediactl/mediactl.h \
+		$(STAGING_DIR)/usr/include/rkaiq/common/mediactl/mediactl.h
+endef
+CAMERA_ENGINE_RKAIQ_PRE_BUILD_HOOKS += CAMERA_ENGINE_RKAIQ_FIX_MEDIACTL_HEADER
+
 $(eval $(cmake-package))
 $(eval $(host-generic-package))
