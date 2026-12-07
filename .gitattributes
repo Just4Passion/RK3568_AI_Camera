@@ -3,3 +3,4 @@
 *.mk text eol=lf
 Makefile text eol=lf
 Config.in* text eol=lf
+external/camera_engine_rkaiq/** filter=lfs diff=lfs merge=lfs -text
