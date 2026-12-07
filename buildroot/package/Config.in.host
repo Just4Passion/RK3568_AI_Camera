@@ -18,5 +18,7 @@ menu "Host utilities"
 	source "package/mkpasswd/Config.in.host"
 	source "package/util-linux/Config.in.host"
 	source "package/patchelf/Config.in.host"
+	source "package/meson-tools/Config.in.host"
+	source "package/python3/Config.in.host"
 
 endmenu

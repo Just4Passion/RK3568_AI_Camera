@@ -18,7 +18,7 @@
 # defconfig does not enable them directly or transitively.
 
 menu "Hardware Platforms"
-	# source "package/rockchip/Config.in"
+	source "package/rockchip/Config.in"
 endmenu
 
 menu "Target packages"
@@ -52,6 +52,27 @@ menu "Filesystem and flash utilities"
 	# v4l2
 	source "package/libv4l/Config.in"
 
+	# mpp
+	# target external/mpp depends on libdrm
+	# target libdrm depends on meson, libpthread-stubs
+	# target meson depends on ninja
+	# target ninja depends on python-setuptools
+	# target python-setuptools depends on python3
+	source "package/libdrm/Config.in"
+	source "package/python3/Config.in"
+	source "package/python-setuptools/Config.in"
+	source "package/expat/Config.in"
+	source "package/libffi/Config.in"
+	source "package/libpthread-stubs/Config.in"
+
 endmenu
 
+menu "Graphics"
+	# lvgl
+	source "package/libevdev/Config.in"
+	source "package/opengl/Config.in"
+	source "package/wayland/Config.in"
+	source "package/wayland-protocols/Config.in"
+	source "package/libxml2/Config.in"	
+endmenu
 
